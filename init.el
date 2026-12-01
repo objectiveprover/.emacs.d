@@ -4,13 +4,18 @@
 ;; Personal configuration, all in this file.
 ;; Keybindings are set with `bind-key' and use-package's :bind, so
 ;; M-x describe-personal-keybindings lists all of them in one place.
+;;
+;; Index: TODO
+;;
 
 ;;; Code:
 
 ;; Lexical binding by default, also for code evaluated outside files
 (set-default-toplevel-value 'lexical-binding t)
 
+
 ;; --------------------------------------------------------------------------------
+
 ;; Packages
 
 ;; No package manager: package.el is off (early-init.el).  Third-party
@@ -34,6 +39,7 @@
   `(use-package ,name :ensure nil ,@args))
 
 ;; --------------------------------------------------------------------------------
+
 ;; External programs
 ;;
 ;; Tools outside Emacs that this config uses.  The ones every setup needs
@@ -161,6 +167,7 @@ bootstrap.sh runs in a terminal buffer, where sudo can ask for a password."
               args)))))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Colors
 ;;
 ;; Two layers, as in a design system:
@@ -233,12 +240,13 @@ bootstrap.sh runs in a terminal buffer, where sudo can ask for a password."
 (defconst Minimalist/warning-text Minimalist/orange-600 "Text flagged with a warning.")
 
 ;; --------------------------------------------------------------------------------
+
 ;; General behavior
 
 (setopt inhibit-startup-screen t
-        confirm-kill-emacs #'y-or-n-p ; Avoid accidentally closing Emacs
-        use-short-answers t ; y/n instead of yes/no
-        delete-by-moving-to-trash t ; Don't irreversibly delete files
+        confirm-kill-emacs #'y-or-n-p   ; Avoid accidentally closing Emacs
+        use-short-answers t             ; y/n instead of yes/no
+        delete-by-moving-to-trash t     ; Don't irreversibly delete files
         require-final-newline t
         isearch-lazy-count t) ; Show the total number of matches when searching
 
@@ -303,6 +311,7 @@ bootstrap.sh runs in a terminal buffer, where sudo can ask for a password."
 (keymap-global-unset "C-x C-b")
 
 ;; --------------------------------------------------------------------------------
+
 ;; Editing
 
 (defun Minimalist/beginning-of-line ()
@@ -425,51 +434,38 @@ Wraps the sequence for tmux/screen passthrough when running inside either."
   (yas-global-mode 1))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Completion
 
-(defun Minimalist/truncate-lines ()
-  "Truncate long lines in the current buffer instead of wrapping them."
-  (setq-local truncate-lines t))
-
-(defvar icomplete-overlay)
-(defun Minimalist/icomplete-cursor-on-selection (&rest _)
-  "Show the cursor on the selected candidate rather than on the input line.
-icomplete draws the candidates as an overlay string and pins the
-cursor to its start, so moving through the list didn't move it.  The
-cursor goes back to the input when point leaves the end of the input,
-e.g. after \\[backward-char]."
-  (when-let* ((text (overlay-get icomplete-overlay 'after-string))
-              (selected (text-property-any 0 (length text)
-                                           'icomplete-selected t text)))
-    (setq text (copy-sequence text))
-    (remove-list-of-text-properties 0 (length text) '(cursor) text)
-    (put-text-property selected (1+ selected) 'cursor t text)
-    (overlay-put icomplete-overlay 'after-string text)))
-
-;; Vertical minibuffer completion (M-x, find-file...)
-;; RET picks the highlighted candidate and M-RET submits what was typed,
-;; e.g. a new file name.  TAB inserts the candidate, e.g. to enter a directory.
-;; icomplete-scroll keeps the list in order and moves the highlight through it,
-;; instead of rotating the selected candidate to the top.
-(use-feature icomplete
-  :custom
-  (icomplete-show-matches-on-no-input t)
-  (icomplete-compute-delay 0)
-  (icomplete-prospects-height 12)
-  (icomplete-vertical-render-prefix-indicator t)
-  :bind (:map icomplete-minibuffer-map
-              ("RET" . icomplete-force-complete-and-exit)
-              ("M-RET" . exit-minibuffer))
-  :hook
-  ;; Cut candidates at the window edge instead of wrapping them onto the
-  ;; next line, which pushes the rest of the list out of place
-  (icomplete-minibuffer-setup . Minimalist/truncate-lines)
+(use-package vertico
   :init
-  ;; A plain variable rather than a user option, so :custom can't set it
-  (setq icomplete-scroll t)
-  (icomplete-vertical-mode)
-  :config
-  (advice-add 'icomplete-exhibit :after #'Minimalist/icomplete-cursor-on-selection))
+  (vertico-mode 1))
+
+;; Emacs minibuffer configurations.
+(use-package emacs
+  :custom
+  ;; Enable context menu. `vertico-multiform-mode' adds a menu in the minibuffer
+  ;; to switch display modes.
+  (context-menu-mode t)
+  ;; Support opening new minibuffers from inside existing minibuffers.
+  (enable-recursive-minibuffers t)
+  ;; Hide commands in M-x which do not work in the current mode.  Vertico
+  ;; commands are hidden in normal buffers. This setting is useful beyond
+  ;; Vertico.
+  (read-extended-command-predicate #'command-completion-default-include-p)
+  ;; Do not allow the cursor in the minibuffer prompt
+  (minibuffer-prompt-properties
+   '(read-only t cursor-intangible t face minibuffer-prompt)))
+
+(use-package orderless
+  :custom
+  ;; Configure a custom style dispatcher (see the Consult wiki)
+  ;; (orderless-style-dispatchers '(+orderless-consult-dispatch orderless-affix-dispatch))
+  ;; (orderless-component-separator #'orderless-escapable-split)
+  (completion-styles '(orderless basic))
+  (completion-category-overrides '((file (styles partial-completion))))
+  (completion-category-defaults nil) ;; Disable defaults, use our settings
+  (completion-pcm-leading-wildcard t)) ;; Emacs 31: partial-completion behaves like substring
 
 ;; Descriptions next to the candidates: docstrings for commands, functions
 ;; and variables, sizes and dates for files, modes for buffers...
@@ -588,6 +584,7 @@ e.g. after \\[backward-char]."
      'face `(:foreground ,Minimalist/fg-secondary))))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Files and version control
 
 ;; File manager
@@ -672,6 +669,7 @@ e.g. after \\[backward-char]."
     (set-face-attribute face nil :foreground Minimalist/fg-faint :weight 'normal)))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Tools
 
 ;; Terminal emulator that supports TUIs
@@ -685,6 +683,7 @@ e.g. after \\[backward-char]."
   (compilation-scroll-output t))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Interface
 ;; Emacs runs in a terminal only.  The menu bar is turned off in early-init.el.
 
@@ -881,6 +880,7 @@ of recomputed on every mode-line redisplay."
   (whitespace-space ((t (:background unspecified :foreground ,Minimalist/marker)))))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Text and markup
 
 ;; Width for wrapped comments and prose
@@ -908,6 +908,7 @@ of recomputed on every mode-line redisplay."
   :mode ("\\.json\\'"))
 
 ;; --------------------------------------------------------------------------------
+
 ;; General programming
 
 ;; Tree-sitter modes build the grammar they need the first time they're
@@ -937,6 +938,7 @@ of recomputed on every mode-line redisplay."
 (add-hook 'emacs-lisp-mode-hook #'Minimalist/show-hex-colors)
 
 ;; --------------------------------------------------------------------------------
+
 ;; Lisps
 
 ;; Keep parentheses balanced
@@ -968,6 +970,7 @@ of recomputed on every mode-line redisplay."
   (geiser-active-implementations '(chez)))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Forth (GForth)
 
 (use-package forth-mode
@@ -978,6 +981,7 @@ of recomputed on every mode-line redisplay."
   (require 'forth-interaction-mode))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Language servers
 
 ;; Eglot turns on Flymake in the buffers it manages, so their diagnostics
@@ -1017,6 +1021,7 @@ of recomputed on every mode-line redisplay."
   (add-hook 'before-save-hook #'Minimalist/eglot-format-before-save nil t))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Clojure
 
 ;; Clojure files in a tree-sitter mode.  clojure-ts-mode builds its own
@@ -1070,6 +1075,7 @@ of recomputed on every mode-line redisplay."
                       :background Minimalist/bg-selection))
 
 ;; --------------------------------------------------------------------------------
+
 ;; Elixir and Phoenix
 
 ;; Elixir code: .ex, .exs and mix.lock.  ~H sigils inside .ex files are
@@ -1085,6 +1091,7 @@ of recomputed on every mode-line redisplay."
   :hook (heex-ts-mode . Minimalist/eglot-setup))
 
 ;; --------------------------------------------------------------------------------
+
 ;; QML
 
 ;; QML files in a tree-sitter mode, indented 4 spaces like Qt's own code.

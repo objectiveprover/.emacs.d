@@ -1,0 +1,6 @@
+[submodule "site-lisp/vertico"]
+	path = site-lisp/vertico
+	url = git@github.com:minad/vertico.git
+[submodule "site-lisp/orderless"]
+	path = site-lisp/orderless
+	url = git@github.com:oantolin/orderless.git
