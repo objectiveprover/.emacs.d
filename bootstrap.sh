@@ -20,15 +20,14 @@
 #   aspell     aspell and its English dictionary, for spell checking
 #   compiler   git and a C compiler, to build tree-sitter grammars
 #   clipboard  xclip and wl-clipboard, to paste from the system clipboard (Linux)
-#   clojure    Clojure CLI, Java and clojure-lsp
 #   elixir     expert, the Elixir language server
 #   qml        qmlls, the QML language server, from Qt
 #   scheme     Chez Scheme
 #   forth      Gforth
 #
 # Options:
-#   --bin-dir DIR   where clojure-lsp and expert go (~/.local/bin)
-#   --prefix DIR    where the Clojure CLI goes on Linux, in DIR/bin (~/.local)
+#   --bin-dir DIR   (~/.local/bin)
+#   --prefix DIR    (~/.local)
 #   --dry-run       only print what would be done
 #
 # System packages come from Homebrew on macOS, and on Linux from apt
@@ -54,7 +53,7 @@ while (($#)); do
     --dry-run) dry_run=1 ;;
     -h | --help) usage; exit 0 ;;
     build) build=1 ;;
-    aspell | compiler | clipboard | clojure | elixir | qml | scheme | forth)
+    aspell | compiler | clipboard | elixir | qml | scheme | forth)
       tools+=("$1") ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -118,8 +117,6 @@ if [[ $os == macos ]]; then
   want scheme && ! have chez && formulae+=(chezscheme)
   want forth && ! have gforth && formulae+=(gforth)
   want qml && ! have_qmlls && formulae+=(qtdeclarative)
-  # Also installs Java (openjdk) as a dependency
-  want clojure && ! have clojure && formulae+=(clojure/tools/clojure)
   if ((${#formulae[@]})); then
     step "Homebrew: ${formulae[*]}"
     run brew install "${formulae[@]}"
@@ -147,9 +144,6 @@ else
     have xclip || packages+=(xclip)
     have wl-paste || packages+=(wl-clipboard)
   fi
-  # Arch has no headless JDK
-  want clojure && ! have java && pkg default-jdk-headless jdk-openjdk
-  want clojure && ! have unzip && packages+=(unzip)
   # Both are called chez on Arch, as on macOS
   want scheme && ! have chezscheme && ! have chez && aur chezscheme chez-scheme
   want forth && ! have gforth && aur gforth gforth
@@ -187,36 +181,10 @@ else
         "${aur_packages[*]}" >&2
     fi
   fi
-
-  if want clojure && ! have clojure; then
-    step "Clojure CLI into $prefix"
-    if [[ -z $dry_run ]]; then
-      script="$(download https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh)"
-      bash "$script" --prefix "$prefix"
-      rm -f "$script"
-    else
-      echo "+ linux-install.sh --prefix $prefix"
-    fi
-  fi
 fi
 
 # --------------------------------------------------------------------------
 # Language servers, from their GitHub releases
-
-if want clojure && ! have clojure-lsp; then
-  step "clojure-lsp into $bin_dir"
-  lsp_arch=$([[ $arch == arm64 ]] && echo aarch64 || echo amd64)
-  url="https://github.com/clojure-lsp/clojure-lsp/releases/latest/download/clojure-lsp-native-$os-$lsp_arch.zip"
-  if [[ -z $dry_run ]]; then
-    mkdir -p "$bin_dir"
-    zip="$(download "$url")"
-    unzip -oq "$zip" clojure-lsp -d "$bin_dir"
-    rm -f "$zip"
-    chmod +x "$bin_dir/clojure-lsp"
-  else
-    echo "+ $url"
-  fi
-fi
 
 if want elixir && ! have expert; then
   step "expert into $bin_dir"
@@ -228,8 +196,8 @@ if want elixir && ! have expert; then
 fi
 
 path_dirs=()
-{ want clojure || want elixir; } && path_dirs+=("$bin_dir")
-[[ $os == linux && $prefix/bin != "$bin_dir" ]] && want clojure && path_dirs+=("$prefix/bin")
+{ want elixir; } && path_dirs+=("$bin_dir")
+[[ $os == linux && $prefix/bin != "$bin_dir" ]] && path_dirs+=("$prefix/bin")
 # The ${a[@]+...} form because macOS's bash 3.2 rejects empty arrays with set -u
 for dir in ${path_dirs[@]+"${path_dirs[@]}"}; do
   if [[ ":$PATH:" != *":$dir:"* ]]; then

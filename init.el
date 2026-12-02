@@ -54,8 +54,6 @@
     ,@(unless (eq system-type 'darwin)
         '((clipboard "xclip and wl-clipboard, to paste from the system clipboard" t
                      "xclip" "wl-paste")))
-    (clojure "Clojure CLI, Java and clojure-lsp" nil
-             "clojure" "java" "clojure-lsp")
     (elixir "expert, the Elixir language server" nil
             "expert")
     ;; Arch calls it qmlls6, and Debian keeps it off PATH
@@ -129,23 +127,14 @@ The essential ones that are missing are filled in to start with."
 (defun Minimalist/install-tools (tools &optional bin-dir prefix dry-run)
   "Install TOOLS, a list of names from `Minimalist/tools', with bootstrap.sh.
 Interactively, asks for the tools, then for each directory the chosen
-ones install into: BIN-DIR for clojure-lsp and expert and PREFIX for
-the Clojure CLI.  System packages go wherever
+ones install into: BIN-DIR and PREFIX .  System packages go wherever
 Homebrew, apt or pacman puts them.  With a prefix argument, DRY-RUN: only show
 what would be done.
 
 bootstrap.sh runs in a terminal buffer, where sudo can ask for a password."
   (interactive
    (let* ((tools (Minimalist/read-tools))
-          (linux (eq system-type 'gnu/linux)))
-     (list tools
-           (when (seq-intersection tools '("clojure" "elixir"))
-             (Minimalist/read-install-directory
-              "Install clojure-lsp and expert in: " "~/.local/bin"))
-           (when (and linux (member "clojure" tools))
-             (Minimalist/read-install-directory
-              "Install the Clojure CLI under (it goes in bin/): " "~/.local"))
-           current-prefix-arg)))
+          (linux (eq system-type 'gnu/linux)))))
   (let ((args (append (and dry-run '("--dry-run"))
                       (and bin-dir (list "--bin-dir" bin-dir))
                       (and prefix (list "--prefix" prefix))
@@ -437,61 +426,69 @@ Wraps the sequence for tmux/screen passthrough when running inside either."
 
 ;; Completion
 
-(use-package vertico
-  :init
-  (vertico-mode 1))
+;; Thanks to https://rahuljuliato.com/posts/completions-buffer-is-now-enough
+;; for the minibuffer config below. Some edits are mine.
+(defun my/minibuffer-truncate-lines ()
+  "Keep minibuffer lines unwrapped."
+  (setq truncate-lines t))
 
-;; Emacs minibuffer configurations.
-(use-package emacs
+(defun my/flex-noinsert-try-completion (string table pred point)
+  "Flex `try-completion' that never auto-extends the input on TAB.
+
+Keeps flex's filtering and scoring but suppresses the merge:
+
+  - no candidates           -> nil   (no match)
+  - exactly one candidate   -> complete it fully
+  - two or more candidates  -> return STRING unchanged, so TAB only
+							   pops the *Completions* list.
+
+STRING, TABLE, PRED and POINT are the usual `try-completion' args."
+  (let ((all (completion-flex-all-completions string table pred point)))
+    (cond
+     ((null all) nil)
+     ((= (safe-length all) 1)
+      (let ((sole (car all)))
+	(if (string= sole string) t (cons sole (length sole)))))
+     (t (cons string point)))))
+
+(use-package minibuffer
+  :ensure nil
+  :bind ( :map minibuffer-visible-completions-up-down-map
+	  ("C-n" . minibuffer-next-completion)
+	  ("C-p" . minibuffer-previous-completion))
+  :hook ((minibuffer-setup . cursor-intangible-mode)
+	 (minibuffer-setup . my/minibuffer-truncate-lines))
   :custom
-  ;; Enable context menu. `vertico-multiform-mode' adds a menu in the minibuffer
-  ;; to switch display modes.
-  (context-menu-mode t)
-  ;; Support opening new minibuffers from inside existing minibuffers.
+  (tab-always-indent 'complete)
+  (completion-auto-help t)
+  (completion-auto-select t)
+  (completion-eager-update t)
+  (completion-eager-display t)
+  (minibuffer-visible-completions 'up-down)
+  (completion-ignore-case t)
+  (completion-show-help nil)
+  (completion-styles '(partial-completion flex initials))
+  (completion-category-overrides '((eglot-capf (styles flex-noinsert))))
+  (completions-format 'one-column)
+  (completions-max-height 10)
+  (completions-sort 'historical)
+  (completions-detailed t) ;; Show descriptions for completions
   (enable-recursive-minibuffers t)
-  ;; Hide commands in M-x which do not work in the current mode.  Vertico
-  ;; commands are hidden in normal buffers. This setting is useful beyond
-  ;; Vertico.
-  (read-extended-command-predicate #'command-completion-default-include-p)
-  ;; Do not allow the cursor in the minibuffer prompt
+  (read-buffer-completion-ignore-case t)
+  (read-file-name-completion-ignore-case t)
   (minibuffer-prompt-properties
-   '(read-only t cursor-intangible t face minibuffer-prompt)))
-
-(use-package orderless
-  :custom
-  ;; Configure a custom style dispatcher (see the Consult wiki)
-  ;; (orderless-style-dispatchers '(+orderless-consult-dispatch orderless-affix-dispatch))
-  ;; (orderless-component-separator #'orderless-escapable-split)
-  (completion-styles '(orderless basic))
-  (completion-category-overrides '((file (styles partial-completion))))
-  (completion-category-defaults nil) ;; Disable defaults, use our settings
-  (completion-pcm-leading-wildcard t)) ;; Emacs 31: partial-completion behaves like substring
-
-;; Descriptions next to the candidates: docstrings for commands, functions
-;; and variables, sizes and dates for files, modes for buffers...
-(use-package marginalia
-  :functions marginalia-mode
-  :init
-  (marginalia-mode))
-
-;; Find functions, variables, etc. without being precise in the spelling.
-;; partial-completion matches each word anywhere in the candidate, in order.
-;; Separate words with - or *, not a space: "kill-buf" and "k*buf" match
-;; kill-buffer, "kill buf" and "buf-kill" don't.  flex is the fallback for
-;; typos and abbreviations.
-(setopt completion-styles '(partial-completion flex basic)
-        completion-category-overrides '((file (styles partial-completion)))
-        completion-pcm-leading-wildcard t
-        completion-ignore-case t
-        read-buffer-completion-ignore-case t
-        read-file-name-completion-ignore-case t)
-
-;; Auto-completion for code and text
-(use-feature completion-preview
-  :custom
-  (completion-preview-idle-delay 1)
-  :init
-  (global-completion-preview-mode))
+   '(read-only t intangible t cursor-intangible t face minibuffer-prompt))
+  (minibuffer-depth-indicate-mode t)
+  (minibuffer-electric-default-mode t)
+  :config
+  ;;(add-to-list 'completion-ignored-extensions "node_modules/")
+  (add-to-list 'completion-styles-alist
+	       '(flex-noinsert
+		 my/flex-noinsert-try-completion
+		 completion-flex-all-completions
+		 "Flex matching that never extends input on TAB."))
+  (put 'flex-noinsert 'completion--adjust-metadata
+       'completion--flex-adjust-metadata))
 
 ;; Show what keybindings are available after a prefix like C-x or C-c
 (use-feature which-key
@@ -657,6 +654,7 @@ Wraps the sequence for tmux/screen passthrough when running inside either."
 ;; both use the left margin and would fight over it in text buffers.
 ;; The signs need a Nerd Font in the terminal.
 (declare-function git-gutter:update-all-windows "git-gutter")
+
 (use-package git-gutter
   :hook (prog-mode . git-gutter-mode)
   :custom
@@ -888,13 +886,13 @@ of recomputed on every mode-line redisplay."
 (setq-default fill-column 80)
 
 ;; Soft-wrap prose at fill-column
-(use-package visual-fill-column
-  :hook ((text-mode . visual-line-mode)
-         (visual-line-mode . visual-fill-column-mode)))
+;; (use-package visual-fill-column
+;;   :hook ((text-mode . visual-line-mode)
+;;          (visual-line-mode . visual-fill-column-mode)))
 
 ;; Indent wrapped continuation lines under list items
-(use-feature visual-wrap
-  :hook (text-mode . visual-wrap-prefix-mode))
+;; (use-feature visual-wrap
+;;   :hook (text-mode . visual-wrap-prefix-mode))
 
 (use-feature org
   :config
@@ -943,11 +941,11 @@ of recomputed on every mode-line redisplay."
 
 ;; Keep parentheses balanced
 (use-package paredit
-  :hook ((emacs-lisp-mode lisp-mode scheme-mode clojure-ts-mode) . paredit-mode))
+  :hook ((emacs-lisp-mode lisp-mode scheme-mode) . paredit-mode))
 
 ;; Keep Lisp code indented as it's edited
 (use-package aggressive-indent
-  :hook ((emacs-lisp-mode lisp-mode scheme-mode clojure-ts-mode)
+  :hook ((emacs-lisp-mode lisp-mode scheme-mode)
          . aggressive-indent-mode))
 
 ;; Emacs Lisp: semantic highlighting and highlighting of the variable at point
@@ -998,7 +996,6 @@ of recomputed on every mode-line redisplay."
               ("C-c e f" . eglot-format-buffer))
   :config
   ;; Expert, the official Elixir language server, found on PATH.
-  ;; clojure-lsp is already in the defaults.
   (add-to-list 'eglot-server-programs
                '((elixir-ts-mode heex-ts-mode) . ("expert" "--stdio")))
   ;; qmlls, Qt's QML language server, under whichever name the system
@@ -1019,60 +1016,6 @@ of recomputed on every mode-line redisplay."
   "Start the language server and format on save."
   (eglot-ensure)
   (add-hook 'before-save-hook #'Minimalist/eglot-format-before-save nil t))
-
-;; --------------------------------------------------------------------------------
-
-;; Clojure
-
-;; Clojure files in a tree-sitter mode.  clojure-ts-mode builds its own
-;; grammars; M-x clojure-ts-reinstall-grammars rebuilds them.  clojure-mode is only
-;; here because CIDER needs it, so it's remapped to never edit files.
-;; The language server is clojure-lsp, found on PATH; it also formats on
-;; save (cljfmt).
-(use-package clojure-ts-mode
-  :mode (("\\.\\(clj\\|edn\\|bb\\)\\'" . clojure-ts-mode)
-         ("\\.cljs\\'" . clojure-ts-clojurescript-mode)
-         ("\\.cljc\\'" . clojure-ts-clojurec-mode))
-  :interpreter ("bb" . clojure-ts-mode)
-  :hook (clojure-ts-mode . Minimalist/eglot-setup)
-  :init
-  (dolist (remap '((clojure-mode . clojure-ts-mode)
-                   (clojurescript-mode . clojure-ts-clojurescript-mode)
-                   (clojurec-mode . clojure-ts-clojurec-mode)))
-    (add-to-list 'major-mode-remap-alist remap)))
-
-;; paredit binds RET, which in the REPL would shadow sending the input
-(defvar paredit-mode-map)
-(declare-function cider-repl-return "cider-repl")
-(defun Minimalist/cider-repl-paredit ()
-  "Enable paredit in the REPL, keeping RET for sending input."
-  (paredit-mode)
-  (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map paredit-mode-map)
-    (keymap-set map "RET" #'cider-repl-return)
-    (push (cons 'paredit-mode map) minor-mode-overriding-map-alist)))
-
-;; REPL.  In a Clojure buffer, C-c C-x j j (or C-c M-j) starts one for the
-;; project, C-c C-e evaluates the form before point, C-c C-k the buffer,
-;; C-c C-z switches to the REPL and C-c C-t t runs the test at point.
-(use-package cider
-  :hook ((clojure-ts-mode . cider-mode)
-         (cider-repl-mode . Minimalist/cider-repl-paredit))
-  :custom
-  ;; Projects without deps.edn or project.clj get a Clojure CLI REPL
-  (cider-jack-in-default 'clojure-cli)
-  (cider-repl-display-help-banner nil)
-  ;; Show the REPL when it connects, but stay in the code
-  (cider-repl-pop-to-buffer-on-connect 'display-only)
-  ;; C-c C-k saves the buffer without asking
-  (cider-save-file-on-load t)
-  (cider-repl-history-file
-   (expand-file-name "cider-history" user-emacs-directory))
-  ;; Keep the nREPL connection and server buffers out of C-x b
-  (nrepl-hide-special-buffers t)
-  :config
-  (set-face-attribute 'cider-result-overlay-face nil
-                      :background Minimalist/bg-selection))
 
 ;; --------------------------------------------------------------------------------
 
@@ -1105,6 +1048,3 @@ of recomputed on every mode-line redisplay."
   :hook (qml-ts-mode . Minimalist/eglot-setup))
 
 ;; --------------------------------------------------------------------------------
-
-(provide 'init)
-;;; init.el ends here
