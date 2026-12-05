@@ -40,123 +40,6 @@
 
 ;; --------------------------------------------------------------------------------
 
-;; External programs
-;;
-;; Tools outside Emacs that this config uses.  The ones every setup needs
-;; are checked at startup; language tools are installed only when wanted.
-;; M-x Minimalist/install-tools installs any of them, through bootstrap.sh.
-
-(defconst Minimalist/tools
-  `((aspell "aspell and its English dictionary, for spell checking" t
-            "aspell")
-    (compiler "git and a C compiler, to build tree-sitter grammars" t
-              "git" "cc")
-    ,@(unless (eq system-type 'darwin)
-        '((clipboard "xclip and wl-clipboard, to paste from the system clipboard" t
-                     "xclip" "wl-paste")))
-    (elixir "expert, the Elixir language server" nil
-            "expert")
-    ;; Arch calls it qmlls6, and Debian keeps it off PATH
-    (qml "qmlls, the QML language server, from Qt" nil
-         ("qmlls" "qmlls6" "/usr/lib/qt6/bin/qmlls"))
-    (scheme "Chez Scheme" nil
-            ("chez" "chezscheme"))
-    (forth "Gforth" nil
-           "gforth"))
-  "Tools bootstrap.sh can install, as (NAME DESCRIPTION ESSENTIAL . PROGRAMS).
-ESSENTIAL tools are the ones every setup needs.  Each of PROGRAMS is a
-name, or a list of the names it goes by on different systems.  Keep in
-sync with bootstrap.sh.")
-
-(defun Minimalist/tool-installed-p (tool)
-  "Whether TOOL, an element of `Minimalist/tools', is installed."
-  (seq-every-p (lambda (program)
-                 (seq-some #'executable-find (ensure-list program)))
-               (nthcdr 3 tool)))
-
-(defun Minimalist/check-tools ()
-  "Warn about missing tools that every setup needs."
-  (when-let* ((missing
-               (seq-filter (lambda (tool)
-                             (and (nth 2 tool)
-                                  (not (Minimalist/tool-installed-p tool))))
-                           Minimalist/tools)))
-    (display-warning
-     'external-programs
-     (format "Not installed:\n%s\nM-x Minimalist/install-tools installs them."
-             (mapconcat (lambda (tool) (format "  %s: %s" (car tool) (nth 1 tool)))
-                        missing "\n")))))
-
-(add-hook 'emacs-startup-hook #'Minimalist/check-tools)
-
-(defun Minimalist/read-tools ()
-  "Ask which of `Minimalist/tools' to install, as a list of names.
-The essential ones that are missing are filled in to start with."
-  (let* ((installed (mapcar (lambda (tool)
-                              (cons (symbol-name (car tool))
-                                    (Minimalist/tool-installed-p tool)))
-                            Minimalist/tools))
-         (missing-essential
-          (seq-keep (lambda (tool)
-                      (and (nth 2 tool)
-                           (not (alist-get (symbol-name (car tool)) installed
-                                           nil nil #'equal))
-                           (symbol-name (car tool))))
-                    Minimalist/tools))
-         (completion-extra-properties
-          (list :annotation-function
-                (lambda (name)
-                  (format "  %s%s"
-                          (nth 1 (assq (intern name) Minimalist/tools))
-                          (if (alist-get name installed nil nil #'equal)
-                              "  (installed)"
-                            ""))))))
-    (or (completing-read-multiple
-         "Install (separate with commas): " (mapcar #'car installed) nil t
-         (and missing-essential
-              (concat (string-join missing-essential ",") ",")))
-        (user-error "No tools chosen"))))
-
-(defun Minimalist/read-install-directory (prompt default)
-  "Ask for a directory with PROMPT, offering DEFAULT; no trailing slash."
-  (directory-file-name
-   (expand-file-name
-    (read-directory-name prompt (file-name-as-directory default) nil nil))))
-
-(declare-function eat-make "eat")
-(defun Minimalist/install-tools (tools &optional bin-dir prefix dry-run)
-  "Install TOOLS, a list of names from `Minimalist/tools', with bootstrap.sh.
-Interactively, asks for the tools, then for each directory the chosen
-ones install into: BIN-DIR and PREFIX .  System packages go wherever
-Homebrew, apt or pacman puts them.  With a prefix argument, DRY-RUN: only show
-what would be done.
-
-bootstrap.sh runs in a terminal buffer, where sudo can ask for a password."
-  (interactive
-   (let* ((tools (Minimalist/read-tools))
-          (linux (eq system-type 'gnu/linux)))))
-  (let ((args (append (and dry-run '("--dry-run"))
-                      (and bin-dir (list "--bin-dir" bin-dir))
-                      (and prefix (list "--prefix" prefix))
-                      tools)))
-    (when (y-or-n-p (format "Run bootstrap.sh %s? "
-                            (mapconcat #'shell-quote-argument args " ")))
-      ;; So this session finds what gets installed there, even if the
-      ;; shell's PATH doesn't have the directory yet
-      (unless dry-run
-        (dolist (dir (list bin-dir (and prefix (expand-file-name "bin" prefix))))
-          (when (and dir (not (member dir exec-path)))
-            (make-directory dir t)
-            (add-to-list 'exec-path dir)
-            (setenv "PATH" (concat dir path-separator (getenv "PATH"))))))
-      (require 'eat)
-      (pop-to-buffer
-       (apply #'eat-make "install tools" "bash" nil
-              (expand-file-name "bootstrap.sh" user-emacs-directory)
-              args)))))
-
-;; --------------------------------------------------------------------------------
-
 ;; Colors
 ;;
 ;; Two layers, as in a design system:
@@ -437,10 +320,10 @@ Wraps the sequence for tmux/screen passthrough when running inside either."
 
 Keeps flex's filtering and scoring but suppresses the merge:
 
-  - no candidates           -> nil   (no match)
-  - exactly one candidate   -> complete it fully
-  - two or more candidates  -> return STRING unchanged, so TAB only
-							   pops the *Completions* list.
+  - no candidates -> nil (no match)
+  - exactly one candidate -> complete it fully
+  - two or more candidates -> return STRING unchanged, so TAB only
+                               pops the *Completions* list.
 
 STRING, TABLE, PRED and POINT are the usual `try-completion' args."
   (let ((all (completion-flex-all-completions string table pred point)))
@@ -670,9 +553,6 @@ STRING, TABLE, PRED and POINT are the usual `try-completion' args."
 
 ;; Tools
 
-;; Terminal emulator that supports TUIs
-(use-package eat)
-
 (use-feature compile
   ;; Interpret color escape sequences
   :hook (compilation-filter . ansi-color-compilation-filter)
@@ -881,19 +761,6 @@ of recomputed on every mode-line redisplay."
 
 ;; Text and markup
 
-;; Width for wrapped comments and prose
-;; Also applies to programming modes
-(setq-default fill-column 80)
-
-;; Soft-wrap prose at fill-column
-;; (use-package visual-fill-column
-;;   :hook ((text-mode . visual-line-mode)
-;;          (visual-line-mode . visual-fill-column-mode)))
-
-;; Indent wrapped continuation lines under list items
-;; (use-feature visual-wrap
-;;   :hook (text-mode . visual-wrap-prefix-mode))
-
 (use-feature org
   :config
   (dolist (face '(org-level-1 org-level-2 org-level-3 org-level-4))
@@ -960,91 +827,7 @@ of recomputed on every mode-line redisplay."
             (setq mode-name
                   '("Elisp" (lexical-binding " \uf0ec Lexical" " \uf0ec Dynamic")))))
 
-;; Scheme (Chez Scheme).  Homebrew and Arch's AUR call the program chez,
-;; Debian and Ubuntu chezscheme.
-(use-package geiser-chez
-  :custom
-  (geiser-chez-binary (if (executable-find "chezscheme") "chezscheme" "chez"))
-  (geiser-active-implementations '(chez)))
-
 ;; --------------------------------------------------------------------------------
-
-;; Forth (GForth)
 
-(use-package forth-mode
-  :mode ("\\.fs\\'" . forth-mode)
-  :commands (forth-mode run-forth)
-  :config
-  (require 'forth-block-mode)
-  (require 'forth-interaction-mode))
-
-;; --------------------------------------------------------------------------------
-
-;; Language servers
-
-;; Eglot turns on Flymake in the buffers it manages, so their diagnostics
-;; show in the mode line like Emacs Lisp's.
-(use-feature eglot
-  :custom
-  ;; Stop a server when the last buffer it manages is killed
-  (eglot-autoshutdown t)
-  ;; Don't log every message to the events buffer; it slows editing down
-  (eglot-events-buffer-config '(:size 0 :format full))
-  :bind (:map eglot-mode-map
-              ("C-c e r" . eglot-rename)
-              ("C-c e a" . eglot-code-actions)
-              ("C-c e f" . eglot-format-buffer))
-  :config
-  ;; Expert, the official Elixir language server, found on PATH.
-  (add-to-list 'eglot-server-programs
-               '((elixir-ts-mode heex-ts-mode) . ("expert" "--stdio")))
-  ;; qmlls, Qt's QML language server, under whichever name the system
-  ;; gave it (see `Minimalist/tools')
-  (add-to-list 'eglot-server-programs
-               `(qml-ts-mode . ,(eglot-alternatives
-                                 '("qmlls" "qmlls6" "/usr/lib/qt6/bin/qmlls")))))
-
-;; Format with the language server before saving, but only when a server
-;; manages the buffer, so saving never fails without one
-(declare-function eglot-managed-p "eglot")
-(defun Minimalist/eglot-format-before-save ()
-  "Format the buffer with its language server, if one is managing it."
-  (when (and (fboundp 'eglot-managed-p) (eglot-managed-p))
-    (eglot-format-buffer)))
-
-(defun Minimalist/eglot-setup ()
-  "Start the language server and format on save."
-  (eglot-ensure)
-  (add-hook 'before-save-hook #'Minimalist/eglot-format-before-save nil t))
-
-;; --------------------------------------------------------------------------------
-
-;; Elixir and Phoenix
-
-;; Elixir code: .ex, .exs and mix.lock.  ~H sigils inside .ex files are
-;; highlighted as HEEx by elixir-ts-mode itself.  Formatted on save by the
-;; language server (mix format).
-(use-feature elixir-ts-mode
-  :mode ("\\.exs?\\'" "mix\\.lock\\'")
-  :hook (elixir-ts-mode . Minimalist/eglot-setup))
-
-;; Phoenix templates in their own .heex files
-(use-feature heex-ts-mode
-  :mode ("\\.heex\\'")
-  :hook (heex-ts-mode . Minimalist/eglot-setup))
-
-;; --------------------------------------------------------------------------------
-
-;; QML
-
-;; QML files in a tree-sitter mode, indented 4 spaces like Qt's own code.
-;; The grammar (tree-sitter-qmljs) builds the first time a .qml file is
-;; opened.  The language server is qmlls, which also formats on save
-;; (qmlformat).  It finds Qt's modules by itself; for a project's own
-;; modules it reads a .qmlls.ini in the project (Qt's CMake can generate
-;; one with QT_QML_GENERATE_QMLLS_INI).
-(use-package qml-ts-mode
-  :mode ("\\.qml\\'")
-  :hook (qml-ts-mode . Minimalist/eglot-setup))
-
-;; --------------------------------------------------------------------------------
+(provide 'init)
+;;; init.el ends here
